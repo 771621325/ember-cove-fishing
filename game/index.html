@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Ember Cove Fishing</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b2a3a;font-family:Georgia,serif;color:#f3e9d2}
+#wrap{max-width:1280px;margin:0 auto;padding:10px}
+h1{margin:2px 0;font-size:30px;letter-spacing:1px;color:#ffd98a}
+#sub{color:#bfe3ea;font-size:14px;margin-bottom:8px}
+#main{display:flex;gap:12px}canvas{background:#7ec8d8;border:3px solid #6b4a2a;border-radius:10px}
+#side{width:300px;background:#123c50;border:2px solid #6b4a2a;border-radius:10px;padding:12px}
+.stat{font-size:18px;margin:6px 0}.stat b{color:#ffd98a}
+button{background:#c97b2d;color:#fff;border:2px solid #8a5220;border-radius:8px;padding:9px 14px;font-size:16px;cursor:pointer;margin:4px 2px}
+button:hover{background:#e08f3a}button:disabled{opacity:.45;cursor:default}
+#msg{min-height:52px;background:#0b2a3a;border-radius:8px;padding:8px;font-size:15px;line-height:1.35}
+#log{font-size:13px;line-height:1.5;max-height:190px;overflow:auto}
+.shop{border-top:1px solid #2a5a72;margin-top:10px;padding-top:8px}
+small{color:#9fc6d1}
+</style></head><body><div id="wrap">
+<h1>🎣 Ember Cove Fishing</h1>
+<div id="sub">Cast into the cove, hook the bite, and reel without snapping the line. Sell the catch, buy better gear, beat the sunset clock.</div>
+<div id="main">
+<canvas id="cv" width="920" height="640"></canvas>
+<div id="side">
+<div class="stat">⏰ Time <b id="time">120</b>s &nbsp; 🪙 Coins <b id="coins">0</b></div>
+<div class="stat">🐟 Caught <b id="caught">0</b> &nbsp; ⚖️ Best <b id="best">0</b> kg</div>
+<div class="stat">🎯 Goal <b>300 coins</b> before sunset</div>
+<div id="msg">Hold SPACE or the Cast button to charge power, release to cast. Aim with ← →.</div>
+<button id="castBtn">Hold to Cast</button>
+<button id="restartBtn">Restart Day</button>
+<div class="shop"><b>Harbour Shop</b><br>
+<button id="rodBtn">Better Rod · 60c</button>
+<button id="baitBtn">Shiny Bait · 40c</button>
+<button id="lineBtn">Strong Line · 50c</button>
+<div><small id="gear">Gear: basic rod, plain bait, light line</small></div></div>
+<div class="shop"><b>Catch Log</b><div id="log">No fish yet. The cove is waiting…</div></div>
+<div class="shop"><small>How to play: charge and release to cast. When “!” appears press SPACE fast to hook. While reeling, hold SPACE to pull and release to ease off — keep the fish marker inside the green zone until the catch meter fills. Too much tension snaps the line.</small></div>
+</div></div></div>
+<script>
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+const SPECIES=[
+ {name:'Silver Minnow',emoji:'🐟',color:'#c0d6df',min:.2,max:.8,val:6,rare:0},
+ {name:'Ember Perch',emoji:'🐠',color:'#f2994a',min:.5,max:1.8,val:14,rare:0},
+ {name:'Cove Trout',emoji:'🐟',color:'#7fb069',min:.8,max:3.2,val:24,rare:1},
+ {name:'Moon Koi',emoji:'🎏',color:'#f6e7c1',min:1.5,max:5,val:55,rare:2},
+ {name:'Golden Leviathan',emoji:'🐡',color:'#ffd23f',min:4,max:11,val:150,rare:3}];
+let S;
+function reset(){S={t:120,coins:0,caught:0,best:0,state:'aim',aim:.55,power:0,charging:false,
+ bob:null,fish:null,wait:0,biteAt:0,hookWindow:0,marker:.5,zone:.5,catchP:0,tension:0,
+ rod:0,bait:0,line:0,log:[],over:false,splash:[],caughtFish:null,msgT:0};upd();}
+function say(m){$('msg').textContent=m;}
+function upd(){$('time').textContent=Math.max(0,Math.ceil(S.t));$('coins').textContent=S.coins;
+ $('caught').textContent=S.caught;$('best').textContent=S.best.toFixed(1);
+ $('gear').textContent='Gear: '+(S.rod?'carbon rod':'basic rod')+', '+(S.bait?'shiny bait':'plain bait')+', '+(S.line?'strong line':'light line');
+ $('log').innerHTML=S.log.length?S.log.slice(-9).reverse().join('<br>'):'No fish yet. The cove is waiting…';}
+function pickFish(depth){let r=Math.random()+depth*.18+(S.bait?.12:0);
+ let i=r<.42?0:r<.72?1:r<.9?2:r<.985?3:4;const sp=SPECIES[i];
+ const kg=sp.min+Math.random()*(sp.max-sp.min);
+ return{...sp,kg,value:Math.round(sp.val*(0.7+kg/sp.max)),fight:.35+sp.rare*.22+kg*.05};}
+function cast(){const dist=180+S.power*560*(1+S.rod*.12),x=210+dist*(0.55+S.aim*.6);
+ S.bob={x:Math.min(880,x),y:355+Math.random()*150};S.state='wait';S.wait=0;
+ S.biteAt=1.2+Math.random()*3.2-(S.bait?.7:0);S.power=0;
+ splash(S.bob.x,S.bob.y);say('Bobber down… watch for the “!” then press SPACE to hook!');}
+function splash(x,y){for(let i=0;i<18;i++)S.splash.push({x,y,vx:(Math.random()-.5)*3,vy:-Math.random()*3-1,l:1});}
+function hook(){if(S.state==='bite'){S.state='reel';S.catchP=.08;S.marker=.5;S.zone=.5;S.tension=.3;
+ say('Hooked a '+S.fish.name+'! Hold SPACE to pull, release to ease. Keep the marker in the green!');}
+ else if(S.state==='wait'){say('Too early — you scared it off. Cast again.');S.state='aim';S.bob=null;}}
+function land(){const f=S.fish;S.caught++;S.coins+=f.value;S.best=Math.max(S.best,f.kg);
+ S.log.push(f.emoji+' '+f.name+' · '+f.kg.toFixed(1)+' kg · +'+f.value+'c');
+ S.caughtFish=f;S.state='landed';S.msgT=2.2;splash(250,330);
+ say('Caught '+f.emoji+' '+f.name+' ('+f.kg.toFixed(1)+' kg) — sold for '+f.value+' coins!');upd();}
+function snap(){say('💥 The line snapped! The '+S.fish.name+' escaped. Ease off when tension spikes.');
+ S.state='aim';S.bob=null;S.fish=null;}
+let holding=false;
+function press(){if(S.over)return;holding=true;
+ if(S.state==='aim'){S.charging=true;S.power=0;}
+ else if(S.state==='bite'||S.state==='wait')hook();}
+function release(){holding=false;
+ if(S.state==='aim'&&S.charging){S.charging=false;cast();}}
+addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();press();}
+ if(e.code==='ArrowLeft')S.aim=Math.max(0,S.aim-.06);
+ if(e.code==='ArrowRight')S.aim=Math.min(1,S.aim+.06);});
+addEventListener('keyup',e=>{if(e.code==='Space')release();});
+const cb=$('castBtn');cb.addEventListener('mousedown',press);addEventListener('mouseup',release);
+cb.addEventListener('touchstart',e=>{e.preventDefault();press();});cb.addEventListener('touchend',release);
+$('restartBtn').onclick=()=>{reset();say('A new day at Ember Cove. Hold SPACE to cast!');};
+function buy(kind,cost,msg){if(S.coins<cost){say('Not enough coins — need '+cost+'c. Catch more fish!');return;}
+ if(S[kind]){say('Already owned.');return;}S.coins-=cost;S[kind]=1;say(msg);upd();}
+$('rodBtn').onclick=()=>buy('rod',60,'Carbon rod bought: casts fly farther!');
+$('baitBtn').onclick=()=>buy('bait',40,'Shiny bait bought: faster bites, rarer fish!');
+$('lineBtn').onclick=()=>buy('line',50,'Strong line bought: tension rises slower!');
+function step(dt){if(S.over)return;S.t-=dt;
+ if(S.t<=0){S.t=0;S.over=true;S.state='over';
+  say(S.coins>=300?'🌅 Sunset! You made '+S.coins+' coins — harbour legend! Press Restart Day to play again.'
+   :'🌅 Sunset. You made '+S.coins+' of 300 coins with '+S.caught+' fish. Press Restart Day and try again!');upd();return;}
+ if(S.charging)S.power=Math.min(1,S.power+dt*.9);
+ if(S.state==='wait'){S.wait+=dt;if(S.wait>=S.biteAt){S.state='bite';S.hookWindow=.85;
+   S.fish=pickFish((S.bob.x-300)/600);splash(S.bob.x,S.bob.y);say('❗ BITE! Press SPACE now!');}}
+ else if(S.state==='bite'){S.hookWindow-=dt;if(S.hookWindow<=0){S.state='aim';S.bob=null;
+   say('It slipped away… cast again.');}}
+ else if(S.state==='reel'){const f=S.fish;
+   S.zone=.5+Math.sin(performance.now()/700)*(.28+f.fight*.12);
+   S.marker+=(holding?.55:-.42)*dt*(1+f.fight*.35);
+   S.marker=Math.max(0,Math.min(1,S.marker));
+   const inZone=Math.abs(S.marker-S.zone)<.13;
+   S.catchP+=dt*(inZone?.16:-.05);
+   S.tension+=dt*(holding?.30:-.38)*(1+f.fight*.5)/(S.line?1.7:1);
+   S.tension=Math.max(0,S.tension);
+   if(Math.random()<dt*6&&S.bob)splash(S.bob.x,S.bob.y);
+   if(S.tension>=1)snap();else if(S.catchP>=1)land();else if(S.catchP<=-.25){
+     say('The fish shook free. Keep the marker in the green zone!');S.state='aim';S.bob=null;}}
+ else if(S.state==='landed'){S.msgT-=dt;if(S.msgT<=0){S.state='aim';S.bob=null;S.caughtFish=null;}}
+ S.splash=S.splash.filter(p=>p.l>0);S.splash.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.15;p.l-=dt*1.4;});
+ upd();}
+function draw(){const g=ctx.createLinearGradient(0,0,0,640);
+ g.addColorStop(0,'#f7c873');g.addColorStop(.42,'#a8d8e8');g.addColorStop(.43,'#2e86a8');g.addColorStop(1,'#14506e');
+ ctx.fillStyle=g;ctx.fillRect(0,0,920,640);
+ ctx.fillStyle='#ffe9a8';ctx.beginPath();ctx.arc(800,85,42,0,7);ctx.fill();
+ ctx.fillStyle='rgba(255,255,255,.85)';
+ [[150,70],[420,50],[650,110]].forEach(c=>{ctx.beginPath();ctx.ellipse(c[0],c[1],55,17,0,0,7);ctx.fill();});
+ ctx.fillStyle='#3d6b4f';ctx.beginPath();ctx.moveTo(0,275);ctx.lineTo(300,215);ctx.lineTo(560,275);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#2c5240';ctx.beginPath();ctx.moveTo(480,275);ctx.lineTo(760,200);ctx.lineTo(920,275);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=2;
+ for(let i=0;i<9;i++){ctx.beginPath();const y=310+i*38;
+  for(let x=0;x<=920;x+=40)ctx.lineTo(x,y+Math.sin(x/55+i+performance.now()/600)*4);ctx.stroke();}
+ // dock + fisher
+ ctx.fillStyle='#7a5230';ctx.fillRect(40,330,230,16);
+ for(let i=0;i<5;i++)ctx.fillRect(55+i*50,346,12,70);
+ ctx.font='64px serif';ctx.fillText('🧍',105,330);
+ ctx.font='30px serif';ctx.fillText('🪣',215,332);
+ const tipX=185,tipY=215+ (S.charging?S.power*36:0);
+ ctx.strokeStyle='#4a3220';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(150,300);
+ ctx.quadraticCurveTo(185,240,tipX,tipY);ctx.stroke();
+ if(S.bob){ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=1.6;ctx.beginPath();
+  ctx.moveTo(tipX,tipY);ctx.quadraticCurveTo((tipX+S.bob.x)/2,Math.min(tipY,S.bob.y)-40,S.bob.x,S.bob.y);ctx.stroke();
+  ctx.fillStyle='#e63946';ctx.beginPath();ctx.arc(S.bob.x,S.bob.y+(S.state==='bite'?6:Math.sin(performance.now()/300)*3),9,0,7);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(S.bob.x,S.bob.y-4,4,0,7);ctx.fill();
+  if(S.state==='bite'){ctx.font='bold 54px Georgia';ctx.fillStyle='#ffdf3f';
+   ctx.strokeStyle='#7a3b00';ctx.lineWidth=6;ctx.strokeText('!',S.bob.x-8,S.bob.y-34);
+   ctx.fillText('!',S.bob.x-8,S.bob.y-34);}
+  if(S.state==='reel'&&S.fish){ctx.font='52px serif';
+   ctx.fillText(S.fish.emoji,S.bob.x-26,S.bob.y+44+Math.sin(performance.now()/180)*6);}}
+ // underwater fish silhouettes
+ ctx.font='34px serif';ctx.globalAlpha=.55;
+ for(let i=0;i<6;i++){const x=(i*170+performance.now()/28*(i%2?1:-1))%980-30;
+  ctx.fillText(i%3?'🐟':'🐠',x,470+(i%3)*55);}
+ ctx.globalAlpha=1;
+ S.splash.forEach(p=>{ctx.fillStyle='rgba(255,255,255,'+p.l+')';
+  ctx.beginPath();ctx.arc(p.x,p.y,3,0,7);ctx.fill();});
+ if(S.state==='aim'){ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(300,560,420,30);
+  ctx.fillStyle='#ffd23f';ctx.fillRect(304,564,412*S.power,22);
+  ctx.fillStyle='#fff';ctx.font='bold 17px Georgia';
+  ctx.fillText(S.charging?'POWER — release to cast!':'Hold SPACE to charge your cast',330,582);
+  ctx.strokeStyle='rgba(255,255,255,.7)';ctx.setLineDash([6,6]);ctx.beginPath();
+  const tx=210+(180+S.power*560)*(0.55+S.aim*.6);
+  ctx.moveTo(tipX,tipY);ctx.quadraticCurveTo((tipX+tx)/2,120,Math.min(880,tx),390);ctx.stroke();ctx.setLineDash([]);}
+ if(S.state==='reel'){const x=260,w=480;
+  ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x-8,520,w+16,86);
+  ctx.fillStyle='#264653';ctx.fillRect(x,532,w,20);
+  ctx.fillStyle='#57cc5e';ctx.fillRect(x+(S.zone-.13)*w,532,.26*w,20);
+  ctx.fillStyle='#fff';ctx.fillRect(x+S.marker*w-4,528,8,28);
+  ctx.font='bold 15px Georgia';ctx.fillText('Keep the marker in the green — hold / release SPACE',x,526);
+  ctx.fillStyle='#264653';ctx.fillRect(x,562,w,14);
+  ctx.fillStyle='#ffd23f';ctx.fillRect(x,562,w*Math.max(0,Math.min(1,S.catchP)),14);
+  ctx.fillStyle='#264653';ctx.fillRect(x,582,w,14);
+  ctx.fillStyle=S.tension>.75?'#e63946':'#f2994a';ctx.fillRect(x,582,w*Math.min(1,S.tension),14);
+  ctx.fillStyle='#fff';ctx.font='13px Georgia';
+  ctx.fillText('Catch',x,574);ctx.fillText('Line tension',x,594);}
+ if(S.state==='landed'&&S.caughtFish){ctx.font='110px serif';ctx.fillText(S.caughtFish.emoji,430,300);
+  ctx.font='bold 34px Georgia';ctx.fillStyle='#fff';ctx.strokeStyle='#14506e';ctx.lineWidth=6;
+  const t=S.caughtFish.name+'  '+S.caughtFish.kg.toFixed(1)+' kg  +'+S.caughtFish.value+'c';
+  ctx.strokeText(t,300,360);ctx.fillText(t,300,360);}
+ if(S.over){ctx.fillStyle='rgba(10,25,40,.62)';ctx.fillRect(0,0,920,640);
+  ctx.fillStyle='#ffd98a';ctx.font='bold 52px Georgia';ctx.fillText('🌅 Sunset at Ember Cove',190,270);
+  ctx.fillStyle='#fff';ctx.font='30px Georgia';
+  ctx.fillText('Coins: '+S.coins+' / 300    Fish: '+S.caught+'    Best: '+S.best.toFixed(1)+' kg',235,335);
+  ctx.font='22px Georgia';ctx.fillText(S.coins>=300?'Harbour legend!':'Press Restart Day to try again.',360,385);}}
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;step(dt);draw();requestAnimationFrame(loop);}
+reset();
+const shot=new URLSearchParams(location.search).get('shot');
+if(shot==='2'){S.state='bite';S.bob={x:640,y:430};S.fish=pickFish(.8);S.hookWindow=9;say('❗ BITE! Press SPACE now!');}
+if(shot==='3'){S.state='reel';S.bob={x:620,y:440};S.fish=SPECIES[3];S.fish={...SPECIES[3],kg:3.4,value:55,fight:.8};
+ S.catchP=.55;S.tension=.45;S.coins=128;S.caught=6;S.log=['🐠 Ember Perch · 1.2 kg · +14c','🐟 Cove Trout · 2.6 kg · +24c','🎏 Moon Koi · 3.4 kg · +55c'];upd();
+ say('Hooked a Moon Koi! Hold SPACE to pull, release to ease.');}
+if(shot==='4'){S.coins=342;S.caught=14;S.best=6.8;S.t=0;S.over=true;S.state='over';
+ S.log=['🐡 Golden Leviathan · 6.8 kg · +150c','🎏 Moon Koi · 3.4 kg · +55c','🐟 Cove Trout · 2.6 kg · +24c'];upd();}
+requestAnimationFrame(loop);
+</script></body></html>
