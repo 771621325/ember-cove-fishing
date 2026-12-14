@@ -64,10 +64,11 @@ function splash(x,y){for(let i=0;i<18;i++)S.splash.push({x,y,vx:(Math.random()-.
 function hook(){if(S.state==='bite'){S.state='reel';S.catchP=.08;S.marker=.5;S.zone=.5;S.tension=.3;
  say('Hooked a '+S.fish.name+'! Hold SPACE to pull, release to ease. Keep the marker in the green!');}
  else if(S.state==='wait'){say('Too early — you scared it off. Cast again.');S.state='aim';S.bob=null;}}
-function land(){const f=S.fish;S.caught++;S.coins+=f.value;S.best=Math.max(S.best,f.kg);
+function land(){const f=S.fish;const bonus=f.rare>=2?Math.round(f.value*.25):0;
+ f.value+=bonus;S.caught++;S.coins+=f.value;S.best=Math.max(S.best,f.kg);
  S.log.push(f.emoji+' '+f.name+' · '+f.kg.toFixed(1)+' kg · +'+f.value+'c');
  S.caughtFish=f;S.state='landed';S.msgT=2.2;splash(250,330);
- say('Caught '+f.emoji+' '+f.name+' ('+f.kg.toFixed(1)+' kg) — sold for '+f.value+' coins!');upd();}
+ say('Caught '+f.emoji+' '+f.name+' ('+f.kg.toFixed(1)+' kg) — sold for '+f.value+' coins'+(bonus?' (rare bonus +'+bonus+')':'')+'!');upd();}
 function snap(){say('💥 The line snapped! The '+S.fish.name+' escaped. Ease off when tension spikes.');
  S.state='aim';S.bob=null;S.fish=null;}
 let holding=false;
